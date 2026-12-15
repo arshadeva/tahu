@@ -1,0 +1,144 @@
+name: Build Neo Batavia Hacker Sim
+
+on:
+  push:
+    paths:
+      - 'hacker-sim/**'
+      - '.github/workflows/hacker-sim.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  web:
+    name: Build game (HTML)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: hacker-sim
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: hacker-sim/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: cp dist/index.html dist/NeoBatavia-HackerSim-Browser.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: |
+            hacker-sim/dist/index.html
+            hacker-sim/dist/NeoBatavia-HackerSim-Browser.html
+
+  android:
+    name: Build APK Android
+    needs: web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+          path: web
+      - name: Masukkan game ke assets APK
+        run: |
+          mkdir -p hacker-sim/android/app/src/main/assets
+          cp web/index.html hacker-sim/android/app/src/main/assets/index.html
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+      - name: Build APK
+        working-directory: hacker-sim/android
+        run: gradle assembleDebug --no-daemon
+      - run: cp hacker-sim/android/app/build/outputs/apk/debug/app-debug.apk NeoBatavia-HackerSim-Android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NeoBatavia-HackerSim-Android
+          path: NeoBatavia-HackerSim-Android.apk
+
+  windows:
+    name: Build EXE Windows
+    needs: web
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+          path: web
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Build EXE portable
+        working-directory: hacker-sim/desktop
+        shell: bash
+        run: |
+          cp ../../web/index.html index.html
+          npm install --no-audit --no-fund
+          npx electron-builder --win portable --x64 --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NeoBatavia-HackerSim-Windows
+          path: hacker-sim/desktop/release/NeoBatavia-HackerSim-Windows.exe
+
+  linux:
+    name: Build AppImage Linux
+    needs: web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+          path: web
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Build AppImage
+        working-directory: hacker-sim/desktop
+        run: |
+          cp ../../web/index.html index.html
+          npm install --no-audit --no-fund
+          npx electron-builder --linux AppImage --x64 --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NeoBatavia-HackerSim-Linux
+          path: hacker-sim/desktop/release/NeoBatavia-HackerSim-Linux.AppImage
+
+  release:
+    name: Rilis file aplikasi
+    needs: [android, windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - run: ls -la out
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: hacker-sim-v1.0.${{ github.run_number }}
+          name: Neo Batavia Hacker Sim v1.0.${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          make_latest: true
+          body: |
+            Game simulasi hacker 3D — jadi White Hat atau Black Hat di kota Neo Batavia.
+
+            **Unduh sesuai perangkat:**
+            - 📱 Android: `NeoBatavia-HackerSim-Android.apk` (izinkan "instal dari sumber tidak dikenal")
+            - 🪟 Windows: `NeoBatavia-HackerSim-Windows.exe` (langsung jalan, tanpa instal)
+            - 🐧 Linux: `NeoBatavia-HackerSim-Linux.AppImage` (`chmod +x` lalu jalankan)
+            - 🌐 Browser: `NeoBatavia-HackerSim-Browser.html` (buka di Chrome/Edge)
+          files: |
+            out/NeoBatavia-HackerSim-Android.apk
+            out/NeoBatavia-HackerSim-Windows.exe
+            out/NeoBatavia-HackerSim-Linux.AppImage
+            out/NeoBatavia-HackerSim-Browser.html

@@ -1,0 +1,34 @@
+{
+  "name": "neo-batavia-hacker",
+  "productName": "Neo Batavia Hacker",
+  "version": "1.0.0",
+  "description": "Game simulasi hacker 3D: White Hat vs Black Hat",
+  "author": "Neo Batavia Hacker Sim",
+  "main": "main.cjs",
+  "private": true,
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.neobatavia.hackersim",
+    "productName": "Neo Batavia Hacker",
+    "files": [
+      "main.cjs",
+      "index.html"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "target": "portable",
+      "artifactName": "NeoBatavia-HackerSim-Windows.exe"
+    },
+    "linux": {
+      "target": "AppImage",
+      "artifactName": "NeoBatavia-HackerSim-Linux.AppImage",
+      "category": "Game"
+    },
+    "publish": null
+  }
+}

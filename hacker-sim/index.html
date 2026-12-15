@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<title>Neo Batavia: Hacker Sim</title>
+<link rel="stylesheet" href="./src/style.css" />
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<!-- ===== HUD ===== -->
+<div id="hud" class="hidden">
+  <div id="hud-tl">
+    <div id="hud-money">Rp 0</div>
+    <div id="hud-title">Grey Hat</div>
+    <div class="karma-wrap"><span>BLACK</span><div id="karma-bar"><div id="karma-dot"></div></div><span>WHITE</span></div>
+  </div>
+  <div id="hud-tr">
+    <div id="hud-time">19:00</div>
+    <div id="hud-day">Hari 1</div>
+    <div id="hud-stars"></div>
+  </div>
+  <div id="objective"></div>
+  <canvas id="minimap" width="160" height="160"></canvas>
+  <div id="prompt" class="hidden"></div>
+  <div id="toasts"></div>
+  <div id="ticker"><span id="ticker-text"></span></div>
+  <div id="speedo" class="hidden">0 km/j</div>
+</div>
+
+<!-- ===== Kontrol sentuh ===== -->
+<div id="touch" class="hidden">
+  <div id="joy"><div id="joy-knob"></div></div>
+  <div id="tbtns">
+    <button id="b-act" class="tb big">AKSI</button>
+    <button id="b-run" class="tb">LARI</button>
+    <button id="b-car" class="tb">MOBIL</button>
+    <button id="b-phone" class="tb">HP</button>
+  </div>
+</div>
+
+<!-- ===== Monitor / PC ===== -->
+<div id="pc" class="hidden">
+  <div class="bezel">
+    <div class="screen">
+      <div class="os-top">
+        <span class="os-logo">◆ NusaOS 3.1</span>
+        <span id="pc-loc"></span>
+        <span id="pc-clock"></span>
+        <button id="pc-exit">⏻ Keluar</button>
+      </div>
+      <div class="os-body">
+        <div class="os-side" id="pc-side"></div>
+        <div class="os-main" id="pc-main"></div>
+      </div>
+      <div class="scanlines"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== HP ===== -->
+<div id="phone" class="hidden">
+  <div class="phone-body">
+    <div class="phone-tabs" id="phone-tabs"></div>
+    <div class="phone-content" id="phone-content"></div>
+    <button class="phone-close" id="phone-close">Tutup</button>
+  </div>
+</div>
+
+<!-- ===== Dialog umum ===== -->
+<div id="dialog" class="hidden">
+  <div class="dlg">
+    <div class="dlg-title" id="dlg-title"></div>
+    <div class="dlg-text" id="dlg-text"></div>
+    <div class="dlg-opts" id="dlg-opts"></div>
+  </div>
+</div>
+
+<!-- ===== Layar besar (tertangkap, dll) ===== -->
+<div id="bigmsg" class="hidden"><div id="bigmsg-title"></div><div id="bigmsg-sub"></div></div>
+
+<!-- ===== Menu awal ===== -->
+<div id="menu">
+  <div class="menu-box">
+    <div class="logo">NEO BATAVIA</div>
+    <div class="logo-sub">// HACKER SIM</div>
+    <p class="menu-desc">Kamu hacker di kota Neo Batavia. Jadi <b class="w">White Hat</b> yang melindungi perusahaan,
+      atau <b class="b">Black Hat</b> yang mencuri dan menjual data. Semua pilihan ada di tanganmu.</p>
+    <label>Nama samaran <input id="m-alias" maxlength="14" value="Ghost" /></label>
+    <div class="hoodies" id="m-hoodies"></div>
+    <div class="menu-btns">
+      <button id="m-new" class="primary">MAIN BARU</button>
+      <button id="m-continue">LANJUTKAN</button>
+    </div>
+    <div class="menu-help">
+      <b>PC:</b> WASD gerak · Shift lari · E aksi · F masuk/keluar mobil · Tab/P buka HP · seret mouse putar kamera<br />
+      <b>HP:</b> joystick kiri · geser layar kanan untuk putar kamera · tombol AKSI / LARI / MOBIL / HP
+    </div>
+    <div class="menu-note">Game fiksi. Semua perusahaan, IP, dan perintah hacking di sini rekaan.</div>
+  </div>
+</div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
