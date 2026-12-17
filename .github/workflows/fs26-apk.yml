@@ -6,6 +6,9 @@ on:
       - '.github/workflows/fs26-apk.yml'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -50,3 +53,13 @@ jobs:
         with:
           name: FS26-Futsal-APK
           path: FS26-Futsal.apk
+
+      # APK juga dipasang di GitHub Release "fs26-latest" supaya bisa diunduh langsung
+      - name: Publish APK to release fs26-latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view fs26-latest >/dev/null 2>&1 || \
+            gh release create fs26-latest --prerelease --target "$GITHUB_SHA" \
+              --title "FS26 Futsal (build terbaru)" --notes "APK FS26 Futsal, dibuat otomatis oleh GitHub Actions."
+          gh release upload fs26-latest FS26-Futsal.apk --clobber
