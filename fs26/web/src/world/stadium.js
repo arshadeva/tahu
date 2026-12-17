@@ -224,7 +224,7 @@ export class Stadium {
     const fenceTex = loader.load(base + 'tex/fence.png');
     fenceTex.wrapS = fenceTex.wrapT = THREE.RepeatWrapping; fenceTex.colorSpace = THREE.SRGBColorSpace;
     const fx = F.HL + APRON_X + 1.2, fz = F.HW + APRON_Z + 1.2, fh = 4.2;
-    const fenceMat = new THREE.MeshLambertMaterial({ map: fenceTex, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, depthWrite: false });
+    const fenceMat = new THREE.MeshLambertMaterial({ map: fenceTex, alphaTest: 0.35, side: THREE.DoubleSide });
     const fenceGeos = [];
     const fence = (len, x, z, ry) => {
       const pg = new THREE.PlaneGeometry(len, fh);

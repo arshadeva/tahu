@@ -340,7 +340,6 @@ export class Match {
     let ax = p.pos.x - (presser ? presser.pos.x : p.pos.x - Math.sin(p.heading));
     let az = p.pos.z - (presser ? presser.pos.z : p.pos.z - Math.cos(p.heading));
     const ang = Math.atan2(ax, az) + (Math.random() - 0.5) * 1.2;
-    p.heading = p.heading + angleDiff(p.heading, ang) * 0.6;
     p.vel.set(Math.sin(ang) * 3.5, 0, Math.cos(ang) * 3.5);
     p.skillShield = this.time + 0.6; // susah direbut sebentar
   }

@@ -10,6 +10,7 @@ const _v = new THREE.Vector3();
 export function angleDiff(a, b) { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; }
 
 const ACTION_DUR = { shoot: 0.5, pass: 0.36, chip: 0.45, tackle: 0.5, dive: 1.25, catch: 0.5, throw: 0.7, celebrate: 2.6, fall: 1.3, sole: 0.42, trap: 0.3, juggle: 0.32, knee: 0.4, head: 0.4, atw: 0.6, stall: 0.5 };
+const BUSY = new Set(['shoot', 'pass', 'chip', 'tackle', 'dive', 'fall', 'throw', 'celebrate', 'catch']);
 const CONTACT = { shoot: 0.46, pass: 0.45, chip: 0.46, throw: 0.6, tackle: 0.35 };
 
 export class Player {
@@ -33,6 +34,7 @@ export class Player {
     this.desired = new THREE.Vector3(); // arah * kecepatan yang diinginkan
     this.faceTarget = null;
     this.phase = Math.random() * 6;
+    this.animSp = 0; this.turnS = 0; this.velHeading = false; this.arrived = true;
     this.t = Math.random() * 10;
     this.action = null;
     this.kickCd = 0; this.tackleCd = 0; this.stun = 0;
@@ -56,21 +58,26 @@ export class Player {
     this.pos.set(x, 0, z); this.vel.set(0, 0, 0); this.desired.set(0, 0, 0);
     if (heading !== undefined) this.heading = heading;
     this.action = null; this.stun = 0; this.holding = false;
+    this.animSp = 0; this.turnS = 0; this.velHeading = false; this.arrived = true;
     this.h.mesh.position.copy(this.pos);
   }
   /** Gerak ke titik. speed: kecepatan target (m/s) */
   moveTo(x, z, speed, stopDist = 0.25) {
     const dx = x - this.pos.x, dz = z - this.pos.z, d = Math.hypot(dx, dz);
-    if (d < stopDist) { this.desired.set(0, 0, 0); return true; }
+    // histeresis: kalau sudah sampai, jangan langsung jalan lagi untuk geseran kecil
+    // (menghilangkan kedut diam-jalan-diam)
+    const resume = Math.max(stopDist * 2.5, stopDist + 0.45);
+    if (d < stopDist || (this.arrived && d < resume)) { this.arrived = true; this.desired.set(0, 0, 0); return true; }
+    this.arrived = false;
     // perlambat saat mendekat (arrive)
-    const s = Math.min(speed, d * 2.2 + 0.3);
+    const s = Math.min(speed, d * 1.8 + 0.6);
     this.desired.set((dx / d) * s, 0, (dz / d) * s);
     return false;
   }
-  moveDir(x, z, speed) { const d = Math.hypot(x, z) || 1; this.desired.set((x / d) * speed, 0, (z / d) * speed); }
+  moveDir(x, z, speed) { this.arrived = false; const d = Math.hypot(x, z) || 1; this.desired.set((x / d) * speed, 0, (z / d) * speed); }
   stop() { this.desired.set(0, 0, 0); }
   look(x, z) { this.faceTarget = this.faceTarget || new THREE.Vector3(); this.faceTarget.set(x, 0, z); }
-  get busy() { return this.stun > 0 || (this.action && ['shoot', 'pass', 'chip', 'tackle', 'dive', 'fall', 'throw', 'celebrate', 'catch'].includes(this.action.type)); }
+  get busy() { return this.stun > 0 || (this.action && BUSY.has(this.action.type)); }
 
   play(type, opts = {}) {
     this.action = { type, t: 0, dur: opts.dur || ACTION_DUR[type] || 0.5, side: opts.side || 'R', extra: opts.extra || 0, onContact: opts.onContact, contactT: CONTACT[type] ?? -1, fired: false, onEnd: opts.onEnd };
@@ -103,21 +110,33 @@ export class Player {
     this.pos.z = clamp(this.pos.z, -F.HW - 2, F.HW + 2);
     const speed = Math.hypot(this.vel.x, this.vel.z);
     // ----- arah hadap -----
+    // histeresis: ikut arah lari di atas 1.1 m/s, lepas di bawah 0.45 m/s (tidak bolak-balik)
+    if (this.velHeading) { if (speed < 0.45) this.velHeading = false; } else if (speed > 1.1) this.velHeading = true;
     let tgtH = this.heading;
     if (a && a.lockHeading !== undefined) tgtH = a.lockHeading;
-    else if (speed > 0.6 && !(a && a.type === 'dive')) tgtH = Math.atan2(this.vel.x, this.vel.z);
+    else if (this.velHeading && !(a && a.type === 'dive')) tgtH = Math.atan2(this.vel.x, this.vel.z);
     else if (this.faceTarget) tgtH = Math.atan2(this.faceTarget.x - this.pos.x, this.faceTarget.z - this.pos.z);
-    const turnRate = a && a.type === 'dive' ? 0 : speed > 5 ? 6.5 : speed > 2 ? 9 : 12;
+    const turnRate = a && a.type === 'dive' ? 0 : speed > 5 ? 6.5 : speed > 2 ? 8.5 : 10;
     const dh = angleDiff(this.heading, tgtH);
-    const turn = clamp(dh, -turnRate * dt, turnRate * dt);
+    // belok halus: mendekat eksponensial (ease-out), dibatasi kecepatan putar maksimum
+    const want = Math.abs(dh) < 0.004 ? dh : dh * (1 - Math.exp(-11 * dt));
+    const turn = clamp(want, -turnRate * dt, turnRate * dt);
     this.heading += turn;
-    const turnAmt = dt > 0 ? clamp(turn / dt / 8, -1, 1) * clamp(speed / 6, 0, 1) : 0;
+    if (this.heading > Math.PI) this.heading -= Math.PI * 2; else if (this.heading < -Math.PI) this.heading += Math.PI * 2;
+    const turnRaw = dt > 0 ? clamp(turn / dt / 8, -1, 1) * clamp(speed / 6, 0, 1) : 0;
+    const ks = 1 - Math.exp(-8 * dt);
+    this.turnS += (turnRaw - this.turnS) * ks;
+    const turnAmt = this.turnS;
     this.faceTarget = null;
+    // kecepatan animasi dihaluskan: transisi jalan<->lari mulus, tidak patah-patah
+    this.animSp += (speed - this.animSp) * (1 - Math.exp(-7 * dt));
+    if (Math.abs(this.animSp - speed) > 2.5) this.animSp = speed - Math.sign(speed - this.animSp) * 2.5;
+    const animSpeed = this.animSp;
     // ----- fase langkah: panjang langkah sesuai kecepatan (kaki tidak "meluncur") -----
-    const freq = speed < 0.15 ? 0 : 0.72 + 0.125 * speed;
+    const freq = animSpeed < 0.08 ? 0 : (0.72 + 0.125 * animSpeed) * clamp(animSpeed / 0.5, 0, 1);
     this.phase += Math.PI * 2 * freq * dt;
+    if (this.phase > 1e4) this.phase -= Math.PI * 2 * 1000;
     // ----- animasi -----
-    const animSpeed = speed;
     poseLocomotion(_base, this.phase, animSpeed, this.t, turnAmt, this.isGK && !this.holding);
     let rate = 20;
     if (a) {

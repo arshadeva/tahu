@@ -28,7 +28,7 @@ class Game {
     this.fpsAvg = 60; this.fpsT = 0;
     this.match = null; this.fs = null;
     this.showcase = new Freestyle(this, null, null, true);
-    this.last = performance.now();
+    this.last = performance.now(); this.dtS = 1 / 60;
     document.addEventListener('pointerdown', () => audio.init(), { once: false, passive: true });
     window.fs26Back = () => this.onBack();
     window.__fs26 = this;
@@ -56,15 +56,19 @@ class Game {
   }
   loop(now) {
     requestAnimationFrame((t) => this.loop(t));
-    let dt = (now - this.last) / 1000;
+    let raw = (now - this.last) / 1000;
     this.last = now;
-    if (dt > 0.25) dt = 0.016;
+    if (raw > 0.25 || raw <= 0) raw = this.dtS;
+    // frame pacing: dt dihaluskan supaya gerakan tidak tersendat walau jarak antar-frame
+    // di HP tidak rata (jitter vsync/GC). Dibatasi 1/20 dtk agar tidak "loncat".
+    this.dtS += (Math.min(raw, 0.05) - this.dtS) * 0.2;
+    const dt = this.dtS;
     if (this.match) this.match.update(dt);
     else if (this.fs) this.fs.update(dt);
     else if (this.showcase) this.showcase.update(dt);
     this.renderer.render(this.scene, this.camera);
     // resolusi dinamis: jaga tetap lancar di HP spek rendah
-    this.fpsAvg += (1 / Math.max(dt, 0.001) - this.fpsAvg) * 0.05;
+    this.fpsAvg += (1 / Math.max(raw, 0.001) - this.fpsAvg) * 0.05;
     this.fpsT += dt;
     if (this.fpsT > 3) {
       this.fpsT = 0;
