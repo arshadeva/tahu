@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { Humanoid, poseLocomotion, poseAction, POSE_LEN, clamp, lerp } from '../world/humanoid.js';
 import { makeBlob } from '../world/stadium.js';
-import { F } from '../world/field.js';
+import { F, clampToPenaltyArea } from '../world/field.js';
+import { B } from '../world/humanoid.js';
 
 const _base = new Float32Array(POSE_LEN);
 const _act = new Float32Array(POSE_LEN);
@@ -9,8 +10,10 @@ const _v = new THREE.Vector3();
 
 export function angleDiff(a, b) { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; }
 
-const ACTION_DUR = { shoot: 0.5, pass: 0.36, chip: 0.45, tackle: 0.5, dive: 1.25, catch: 0.5, throw: 0.7, celebrate: 2.6, fall: 1.3, sole: 0.42, trap: 0.3, juggle: 0.32, knee: 0.4, head: 0.4, atw: 0.6, stall: 0.5 };
+const ACTION_DUR = { shoot: 0.5, pass: 0.36, chip: 0.45, tackle: 0.5, dive: 1.25, catch: 0.5, signal: 1.4, throw: 0.7, celebrate: 2.6, fall: 1.3, sole: 0.42, trap: 0.3, juggle: 0.32, knee: 0.4, head: 0.4, atw: 0.6, stall: 0.5 };
 const BUSY = new Set(['shoot', 'pass', 'chip', 'tackle', 'dive', 'fall', 'throw', 'celebrate', 'catch']);
+const ARMS_ONLY = new Set(['signal']);
+const _h1 = new THREE.Vector3(), _h2 = new THREE.Vector3();
 const CONTACT = { shoot: 0.46, pass: 0.45, chip: 0.46, throw: 0.6, tackle: 0.35 };
 
 export class Player {
@@ -93,14 +96,14 @@ export class Player {
     let maxAcc = 10, maxDec = 14;
     if (this.stun > 0 || this.lockMove > 0) des = _v.set(0, 0, 0);
     if (a && (a.type === 'shoot' || a.type === 'pass' || a.type === 'chip')) { des = _v.copy(this.desired).multiplyScalar(0.35); }
-    if (a && (a.type === 'dive' || a.type === 'fall' || a.type === 'catch' || a.type === 'throw' || a.type === 'celebrate' && !this.celebRun)) des = a.type === 'dive' ? this.diveVel(a) : _v.set(0, 0, 0);
+    if (a && (a.type === 'dive' || a.type === 'fall' || a.type === 'catch' || a.type === 'throw' || a.type === 'celebrate' && !this.celebRun)) des = a.type === 'dive' || a.diveVz !== undefined ? this.diveVel(a) : _v.set(0, 0, 0);
     const dvx = des.x - this.vel.x, dvz = des.z - this.vel.z;
     const dl = Math.hypot(dvx, dvz);
     if (dl > 0.0001) {
       // mengerem lebih cepat dari berakselerasi
       const speedNow = Math.hypot(this.vel.x, this.vel.z);
       const desSp = Math.hypot(des.x, des.z);
-      const acc = (desSp < speedNow ? maxDec : maxAcc) * (a && a.type === 'dive' ? 4 : 1);
+      const acc = (desSp < speedNow ? maxDec : maxAcc) * (a && a.diveVz !== undefined ? 4 : 1);
       const k = Math.min(1, (acc * dt) / dl);
       this.vel.x += dvx * k; this.vel.z += dvz * k;
     }
@@ -108,6 +111,13 @@ export class Player {
     // batas area bermain (sampai apron)
     this.pos.x = clamp(this.pos.x, -F.HL - 2, F.HL + 2);
     this.pos.z = clamp(this.pos.z, -F.HW - 2, F.HW + 2);
+    // kiper hanya boleh bergerak di area kipernya sendiri
+    if (this.areaGX != null) {
+      const px = this.pos.x, pz = this.pos.z;
+      clampToPenaltyArea(this.pos, this.areaGX);
+      const cx = this.pos.x - px, cz = this.pos.z - pz;
+      if ((cx || cz) && dt > 0) { this.vel.x += cx / dt; this.vel.z += cz / dt; }
+    }
     const speed = Math.hypot(this.vel.x, this.vel.z);
     // ----- arah hadap -----
     // histeresis: ikut arah lari di atas 1.1 m/s, lepas di bawah 0.45 m/s (tidak bolak-balik)
@@ -148,10 +158,11 @@ export class Player {
         a.onEnd && a.onEnd(this);
       } else {
         _act.fill(0);
-        poseAction(_act, a.type, u, a.side, a.extra);
+        poseAction(_act, a.type, u, a.side, a.extra, a);
         const fadeIn = Math.min(1, a.t / 0.06), fadeOut = Math.min(1, (a.dur - a.t) / 0.1);
         const w = Math.min(fadeIn, fadeOut);
-        for (let i = 0; i < POSE_LEN; i++) _base[i] = lerp(_base[i], _act[i], w);
+        if (ARMS_ONLY.has(a.type)) { const i0 = a.extra > 0 ? 18 : 27; for (let i = i0; i < i0 + 9; i++) _base[i] = lerp(_base[i], _act[i], w); }
+        else for (let i = 0; i < POSE_LEN; i++) _base[i] = lerp(_base[i], _act[i], w);
         rate = a.type === 'shoot' || a.type === 'dive' ? 40 : 28;
       }
     }
@@ -169,6 +180,10 @@ export class Player {
   }
   diveVel(a) {
     // lompatan kiper: geser lateral di awal aksi
+    if (a.diveVz !== undefined) {
+      // geser menyamping (sepanjang garis gawang) menuju arah bola sampai bola lewat
+      return _v.set(0, 0, a.t < a.moveT ? a.diveVz : 0);
+    }
     const u = a.t / a.dur;
     const sp = u < 0.35 ? a.diveSpeed || 5 : 0;
     const side = a.extra; // +1 = kiri pemain
@@ -193,6 +208,17 @@ export class Player {
     ball.vel.set(this.vel.x, 0, this.vel.z);
   }
   holdBall(ball) {
+    const a = this.action;
+    if (a && (a.type === 'dive' || a.type === 'catch')) {
+      // bola menempel di sarung tangan (titik tengah kedua tangan)
+      const bs = this.h.bones;
+      this.h.mesh.updateMatrixWorld(true);
+      bs[B.handL].getWorldPosition(_h1); bs[B.handR].getWorldPosition(_h2);
+      const fx = Math.sin(this.heading) * 0.1, fz = Math.cos(this.heading) * 0.1;
+      ball.pos.set((_h1.x + _h2.x) / 2 + fx, Math.max(F.ballR, (_h1.y + _h2.y) / 2), (_h1.z + _h2.z) / 2 + fz);
+      ball.vel.set(0, 0, 0);
+      return;
+    }
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
     ball.pos.set(this.pos.x + fx * 0.28, 1.12 * (this.data.height || 1), this.pos.z + fz * 0.28);
     ball.vel.set(0, 0, 0);

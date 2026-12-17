@@ -15,3 +15,18 @@ export function inPenaltyArea(x, z, gx) {
   const d = az - c;
   return d * d + dx * dx <= F.penR * F.penR;
 }
+
+/** Paksa posisi (Vector3) tetap di dalam daerah penalti gawang gx (kiper hanya boleh di area kiper). */
+export function clampToPenaltyArea(pos, gx, margin = 0.15) {
+  const s = gx > 0 ? 1 : -1;
+  let dx = (gx - pos.x) * s; // jarak masuk dari garis gawang
+  const R = F.penR - margin, c = 1.58;
+  if (dx < -0.25) dx = -0.25;
+  const az = Math.abs(pos.z), sz = pos.z < 0 ? -1 : 1;
+  let ez = Math.max(0, az - c);
+  const dd = Math.max(0, dx);
+  const d = Math.hypot(ez, dd);
+  if (d > R) { const k = R / d; ez *= k; dx = dd * k; }
+  pos.x = gx - dx * s;
+  pos.z = sz * (Math.min(az, c) + ez);
+}

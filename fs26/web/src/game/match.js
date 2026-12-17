@@ -6,7 +6,8 @@ import { Player, angleDiff } from './player.js';
 import { pickLineup, awayKit } from '../data/teams.js';
 import { audio } from '../core/audio.js';
 import { settings } from '../core/storage.js';
-import { updateTeamAI, distToSegment } from './ai.js';
+import { updateTeamAI, distToSegment, intercept, interceptPt } from './ai.js';
+import { Referee } from './referee.js';
 import { Hud } from '../ui/hud.js';
 import { clamp } from '../world/humanoid.js';
 
@@ -69,6 +70,8 @@ export class Match {
     this.lastPass = null;
     this.switchCd = 0;
     this.possTeam = -1;
+    // dua wasit futsal di sisi lapangan (luar garis samping)
+    this.refs = [new Referee(this.scene, 1, 0), new Referee(this.scene, -1, 1)];
     // susun pemain untuk intro
     this.setRestart('kickoff', this.kickoffFirst, true);
     this.state = 'intro';
@@ -111,8 +114,23 @@ export class Match {
     if (type === 'kickoff' || type === 'penalty' || type === 'pen2') this.placeFormation(type, teamIdx, taker);
     if (!silent) {
       this.hud.showBanner(RESTART_NAME[type], 1.6);
+      this.refSignal(type, team);
     }
     if (this.humanTeam && this.humanTeam.idx === teamIdx && !this.legend) this.controlled = taker;
+  }
+  /** Wasit memberi isyarat: tangan ke atas untuk pelanggaran, menunjuk arah untuk bola keluar. */
+  refSignal(type, team) {
+    if (!this.refs) return;
+    for (const r of this.refs) {
+      if (type === 'kickoff') { if (r.idx === 0) r.signal(0); continue; }
+      if (type === 'freekick' || type === 'penalty' || type === 'pen2' || type === 'foul') { r.signal(0); continue; }
+      // arah serangan tim yang mendapat bola, dilihat dari arah hadap wasit (menghadap lapangan)
+      const worldX = team ? team.side : 0;
+      const facingZ = -r.sideZ; // wasit menghadap ke tengah lapangan
+      // kiri lokal wasit = (cos h, -sin h); untuk h menghadap -z/+z
+      const leftX = facingZ < 0 ? -1 : 1;
+      r.signal(worldX * leftX > 0 ? 1 : -1);
+    }
   }
   placeFormation(type, teamIdx, taker) {
     const sp = this.rs.spot;
@@ -388,6 +406,7 @@ export class Match {
     team.fouls++; team.stats.fouls++;
     audio.whistle(1);
     victim.play('fall', { lock: 1.2 }); victim.stun = 1.2;
+    this.refSignal('foul');
     const ball = this.ball;
     const spot = new THREE.Vector3(clamp(victim.pos.x, -F.HL + 0.5, F.HL - 0.5), 0, clamp(victim.pos.z, -F.HW + 0.5, F.HW - 0.5));
     const card = Math.random() < 0.12;
@@ -458,7 +477,8 @@ export class Match {
       }
     }
     void lx;
-    gk.saveData = { at: this.time + Math.max(0.02, reactT), crossAt: this.time + t, need, dir: dirLocal, ok: Math.random() < p, done: false, zc, yc };
+    const worldSide = isPen ? (dirLocal === 0 ? 0 : Math.sign(dirLocal * lz)) : Math.sign(zc - gk.pos.z);
+    gk.saveData = { at: this.time + clamp(Math.min(reactT, t - 0.22), 0.02, 0.4), crossAt: this.time + t, need, dir: dirLocal, worldSide, isPen, ok: Math.random() < p, done: false, zc, yc };
   }
   updateGKSaves() {
     const ball = this.ball;
@@ -469,12 +489,32 @@ export class Match {
       if (ball.owner || ball.held || this.state !== 'play' && this.state !== 'shootout' && this.state !== 'restart') { gk.saveData = null; continue; }
       if (!sd.started && this.time >= sd.at) {
         sd.started = true;
-        if (sd.dir === 0 || sd.need < 0.45) { gk.play('catch', {}); }
-        else {
-          const tt = Math.max(0.15, sd.crossAt - this.time);
-          gk.play('dive', { extra: sd.dir, dur: 1.25 });
-          gk.action.diveSpeed = clamp((sd.need - 0.6) / Math.min(0.4, tt), 1.5, 7.5);
-          gk.action.lockHeading = gk.heading;
+        const tt = Math.max(0.12, sd.crossAt - this.time);
+        // kiper menghadap lurus ke lapangan saat bereaksi
+        const hOut = Math.atan2(-Math.sign(gk.pos.x) || 1, 0);
+        const leftZ = -Math.sin(hOut);
+        if (sd.dir === 0 || sd.need < 0.45) {
+          // bola ke badan: geser kecil ke arah bola lalu tangkap
+          gk.play('catch', { dur: Math.max(0.55, tt + 0.35) });
+          gk.action.diveVz = sd.dir === 0 && sd.isPen ? 0 : clamp((sd.zc - gk.pos.z) / tt, -3.5, 3.5);
+          gk.action.moveT = tt;
+          gk.action.lockHeading = hOut;
+        } else {
+          const side = sd.worldSide || 1;
+          // jangkauan tangan saat badan melayang penuh ~1.7 m dari kaki.
+          // Durasi lompat diatur supaya puncak lompatan pas saat bola tiba.
+          const REACH = 1.7;
+          const need = sd.isPen ? (sd.ok ? Math.abs(sd.zc - gk.pos.z) : 2.4) : sd.need + (sd.ok ? 0 : 0.6);
+          const f = clamp(need / REACH, 0.5, 1);
+          const shift = Math.max(0, need - REACH);
+          const moveT = clamp(tt, 0.18, 0.5);
+          gk.play('dive', { extra: Math.sign(side * leftZ) || 1, dur: clamp(tt / 0.32, 0.85, 1.6) });
+          gk.action.diveF = f;
+          gk.action.diveH = clamp((sd.yc - 0.65) / 0.95, 0, 1);
+          gk.action.diveVz = clamp((side * shift) / moveT, -7.5, 7.5);
+          gk.action.moveT = moveT;
+          gk.action.lockHeading = hOut;
+          gk.heading = hOut;
         }
       }
       // bola melewati bidang kiper
@@ -532,7 +572,7 @@ export class Match {
     const B = C.btn;
     // label tombol sesuai situasi
     if (hasBall) C.setLabels({ pass: p.holding ? 'LEMPAR' : 'OPER', shoot: 'TEMBAK', sprint: 'LARI' });
-    else C.setLabels({ pass: this.legend ? 'MINTA' : 'GANTI', shoot: 'REBUT', sprint: 'LARI' });
+    else C.setLabels({ pass: this.legend ? 'MINTA' : 'GANTI', shoot: 'REBUT', sprint: 'PRESING' });
     // bar tenaga
     if (hasBall && B.shoot.down) this.hud.setPower(clamp(C.held('shoot') / 0.9, 0.12, 1));
     else if (hasBall && B.pass.down && C.held('pass') > 0.25) this.hud.setPower(clamp(C.held('pass') / 0.9, 0.12, 1) * 0.7);
@@ -548,10 +588,15 @@ export class Match {
     if (this.state === 'shootout') return;
     if (this.state !== 'play' || p.busy) { if (this.state === 'play' && p.stun <= 0 && !p.action) p.stop(); return; }
     // gerak
-    if (mv.mag > 0.08 && !p.holding) {
-      const sprint = B.sprint.down;
+    const owner = ball.owner || ball.held;
+    if (!hasBall && B.sprint.down && !(owner && owner.team === team)) {
+      // PRESING otomatis: kejar bola lepas / tutup pemain lawan dari sisi gawang sendiri
+      this.autoPress(p, owner);
+    } else if (mv.mag > 0.08) {
+      const sprint = B.sprint.down && !p.holding;
       let sp = sprint ? p.sprintSpeed : p.jogSpeed * (0.4 + 0.6 * mv.mag);
-      if (hasBall) sp *= sprint ? 0.93 : 0.95;
+      if (p.holding) sp = p.jogSpeed * 0.5 * (0.4 + 0.6 * mv.mag); // kiper jalan sambil memegang bola
+      else if (hasBall) sp *= sprint ? 0.93 : 0.95;
       p.moveDir(mv.x, mv.y, sp);
     } else p.stop();
     if (hasBall && p.holding) {
@@ -582,6 +627,33 @@ export class Match {
         if (!ball.owner && !ball.held && d < 1.1 && ball.pos.y < 0.8) this.humanShoot(p, mv, 0.5);
         else this.tryTackle(p);
       }
+    }
+  }
+  autoPress(p, owner) {
+    const ball = this.ball;
+    if (!owner) {
+      intercept(p, ball, 2.5);
+      p.moveTo(interceptPt.x, interceptPt.z, p.sprintSpeed, 0.05);
+      return;
+    }
+    // berdiri di antara pembawa bola dan gawang sendiri, rapat ~0.8 m
+    const gx = this.ownGoalX(p.team);
+    let dx = gx - owner.pos.x, dz = -owner.pos.z;
+    const dl = Math.hypot(dx, dz) || 1;
+    const close = owner.holding ? 2.5 : 0.8;
+    let tx = owner.pos.x + (dx / dl) * close + owner.vel.x * 0.25;
+    let tz = owner.pos.z + (dz / dl) * close + owner.vel.z * 0.25;
+    // kiper lawan yang memegang bola di areanya tidak boleh direbut: tunggu di luar area
+    if (owner.holding && owner.isGK) {
+      const og = this.ownGoalX(owner.team), s = Math.sign(og);
+      if (Math.abs(tx - og) < F.penR + 0.6) tx = og - s * (F.penR + 0.6);
+    }
+    p.moveTo(tx, tz, p.sprintSpeed, 0.1);
+    p.look(ball.pos.x, ball.pos.z);
+    // rebut otomatis bila sudah rapat
+    const d = Math.hypot(owner.pos.x - p.pos.x, owner.pos.z - p.pos.z);
+    if (!owner.holding && d < 1.05 && p.tackleCd <= 0 && !p.busy) {
+      if (Math.random() < 0.5) this.tryTackle(p); else p.tackleCd = 0.35;
     }
   }
   nearestOpp(p) {
@@ -666,7 +738,9 @@ export class Match {
     if (this.state === 'goal' || this.state === 'halftime' || this.state === 'fulltime' || this.state === 'foulpause') this.idleCrowd(dt);
     // fisika pemain
     const all = this.allPlayers();
+    for (const t of this.teams) for (const p of t.players) p.areaGX = p.isGK && this.state !== 'shootout' ? this.ownGoalX(t) : null;
     for (const p of all) p.update(dt, ball);
+    for (const r of this.refs) r.update(dt, this);
     this.separate(all);
     // bola
     if (ball.owner) ball.owner.dribbleBall(ball, dt);
@@ -967,6 +1041,7 @@ export class Match {
   }
   dispose() {
     for (const p of this.allPlayers()) p.dispose(this.scene);
+    for (const r of this.refs) r.dispose(this.scene);
     this.scene.remove(this.ball.mesh); this.scene.remove(this.ball.shadow);
     this.scene.remove(this.marker); this.scene.remove(this.ring);
     this.hud.dispose(); this.hud = null;

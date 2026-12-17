@@ -260,7 +260,7 @@ export function poseLocomotion(p, phase, speed, t, turn = 0, gk = false) {
 }
 
 /** Aksi berwaktu. u = 0..1. side: 'L'|'R' kaki yang menendang. Menimpa pose dasar. */
-export function poseAction(p, type, u, side = 'R', extra = 0) {
+export function poseAction(p, type, u, side = 'R', extra = 0, opt = null) {
   const o = side === 'L' ? 'R' : 'L';
   const sg = side === 'L' ? 1 : -1; // arah lateral kaki penendang
   switch (type) {
@@ -309,21 +309,55 @@ export function poseAction(p, type, u, side = 'R', extra = 0) {
       break;
     }
     case 'dive': {
-      // extra: -1/+1 arah lompat (dalam ruang lokal: +1 = ke kiri pemain/+X)
-      const dir = extra || 1;
-      const a = smooth(0, 0.28, u);
-      const getUp = smooth(0.7, 1, u);
-      const k = a * (1 - getUp);
-      p[EX + 2] = -dir * 1.35 * k; // roll badan ke samping
-      p[EX] = -0.5 * k;
-      p[EX + 3] = dir * 0.55 * k;
-      set(p, 'upperArmL', -0.25 * k, 0, 2.95 * k);
-      set(p, 'upperArmR', -0.25 * k, 0, -2.95 * k);
-      set(p, 'foreArmL', -0.2 * k, 0, 0); set(p, 'foreArmR', -0.2 * k, 0, 0);
-      set(p, 'thighL', -0.2 * k, 0, 0.35 * k * dir);
-      set(p, 'thighR', -0.1 * k, 0, 0.35 * k * dir);
-      set(p, 'shinL', 0.3 * k, 0, 0); set(p, 'shinR', 0.5 * k, 0, 0);
-      set(p, 'spine', -0.05 * k, 0, 0);
+      // extra: -1/+1 arah lompat (lokal: +1 = ke kiri pemain/+X). opt.diveH = tinggi bola (0..1), opt.diveF = skala lompatan
+      // Badan benar-benar melayang: (sudut roll, geser lateral pinggul, tinggi pinggul) per keyframe
+      const dir = extra < 0 ? -1 : 1;
+      const hn = opt && opt.diveH != null ? opt.diveH : 0.35, f = opt && opt.diveF != null ? opt.diveF : 1;
+      const Hf = 0.32 + 0.95 * hn;
+      const K = [
+        [0, 0, 0, 0.96],
+        [0.1, 0.22 * f, 0.2 * f, 0.78],
+        [0.3, 1.38 * f, 0.95 * f, lerp(0.96, Hf, f)],
+        [0.5, 1.5 * f, 1.05 * f, lerp(0.96, 0.32, f)],
+        [0.74, 1.5 * f, 1.05 * f, lerp(0.96, 0.32, f)],
+        [0.87, 0.8 * f, 0.55 * f, lerp(0.96, 0.62, f)],
+        [1, 0, 0, 0.96],
+      ];
+      let i = 0; while (i < K.length - 2 && u > K[i + 1][0]) i++;
+      const A = K[i], Bk = K[i + 1], w = smooth(A[0], Bk[0], u);
+      const th = lerp(A[1], Bk[1], w), L = lerp(A[2], Bk[2], w), H = lerp(A[3], Bk[3], w);
+      // posisi pinggul dalam ruang root (root diputar -dir*th di sumbu Z)
+      const hx = L * Math.cos(th) - H * Math.sin(th), hy = L * Math.sin(th) + H * Math.cos(th);
+      p[EX + 2] = -dir * th;
+      p[EX] = hy - 0.96;
+      p[EX + 3] = dir * hx;
+      const k = clamp(th / 1.4, 0, 1); // seberapa "terbang"
+      const fly = smooth(0.12, 0.3, u) * (1 - smooth(0.8, 0.95, u));
+      // tangan lurus ke arah bola (di atas kepala), lengan jauh sedikit lebih rendah
+      set(p, 'upperArmL', -0.3 * fly, 0, (dir > 0 ? 2.9 : 2.5) * fly + 0.1 * (1 - fly));
+      set(p, 'upperArmR', -0.3 * fly, 0, -(dir > 0 ? 2.5 : 2.9) * fly - 0.1 * (1 - fly));
+      set(p, 'foreArmL', -0.15 * fly, 0, 0); set(p, 'foreArmR', -0.15 * fly, 0, 0);
+      set(p, 'thighL', -0.25 * k, 0, -0.2 * k * dir);
+      set(p, 'thighR', -0.05 * k, 0, -0.2 * k * dir);
+      set(p, 'shinL', 0.55 * k, 0, 0); set(p, 'shinR', 0.25 * k, 0, 0);
+      set(p, 'footL', 0.3 * k, 0, 0); set(p, 'footR', 0.3 * k, 0, 0);
+      set(p, 'spine', 0.02, 0, 0.08 * dir * k);
+      set(p, 'neck', -0.1 * k, 0, 0.1 * dir * k);
+      // pinggul lebih rendah dari panjang kaki -> tekuk lutut supaya kaki tidak menembus lantai
+      const def = Math.max(0, 0.95 - hy);
+      if (def > 0) {
+        const bend = 2 * Math.acos(clamp(1 - def / 0.86, -1, 1));
+        add(p, 'thighL', -bend * 0.5, 0, 0); add(p, 'thighR', -bend * 0.5, 0, 0);
+        add(p, 'shinL', bend, 0, 0); add(p, 'shinR', bend, 0, 0);
+        add(p, 'footL', -bend * 0.5, 0, 0); add(p, 'footR', -bend * 0.5, 0, 0);
+      }
+      break;
+    }
+    case 'signal': { // isyarat wasit: tangan lurus ke atas (extra 0) / menunjuk ke samping (extra ±1)
+      const a = smooth(0, 0.15, u) * (1 - smooth(0.85, 1, u));
+      if (extra === 0) { set(p, 'upperArmR', -2.95 * a, 0, -0.08 * a); set(p, 'foreArmR', -0.05 * a, 0, 0); }
+      else if (extra > 0) { set(p, 'upperArmL', -0.15 * a, 0, 1.45 * a); set(p, 'foreArmL', -0.05 * a, 0, 0); }
+      else { set(p, 'upperArmR', -0.15 * a, 0, -1.45 * a); set(p, 'foreArmR', -0.05 * a, 0, 0); }
       break;
     }
     case 'catch': {

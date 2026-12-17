@@ -268,11 +268,11 @@ export function gkAI(m, p, dt) {
   const team = p.team, ball = m.ball;
   const gx = -team.side * F.HL;
   if (ball.held === p) {
-    // tahan sebentar lalu lempar ke teman yang bebas
-    p.stop();
+    // jalan sedikit ke depan sambil memegang bola, lalu lempar ke teman yang bebas
     p.heldT = (p.heldT || 0) + dt;
-    p.look(0, 0);
-    if (p.heldT > 1.1 + Math.random() * 0.4 && !p.busy) {
+    if (!p.busy) p.moveTo(gx - Math.sign(gx) * 3.2, clamp(p.pos.z, -2.2, 2.2), 2.0, 0.35);
+    p.look(0, p.pos.z * 0.5);
+    if (p.heldT > 1.7 + Math.random() * 0.8 && !p.busy) {
       let best = null, bs = -99;
       for (const mt of team.players) {
         if (mt === p) continue;
@@ -320,3 +320,4 @@ export function gkAI(m, p, dt) {
   p.moveTo(tx, clamp(tz, -1.4, 1.4), p.sprintSpeed * 0.8, 0.08);
   p.look(ball.pos.x, ball.pos.z);
 }
+export { tmp as interceptPt };
