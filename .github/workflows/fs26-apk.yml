@@ -1,0 +1,52 @@
+name: Build FS26 Futsal APK
+on:
+  push:
+    paths:
+      - 'fs26/**'
+      - '.github/workflows/fs26-apk.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: fs26/web/package-lock.json
+
+      - name: Build game 3D (three.js + Vite)
+        working-directory: fs26/web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Masukkan game ke assets APK
+        run: |
+          rm -rf fs26/android/app/src/main/assets/www
+          mkdir -p fs26/android/app/src/main/assets
+          cp -r fs26/web/dist fs26/android/app/src/main/assets/www
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+
+      - name: Build APK
+        working-directory: fs26/android
+        run: gradle assembleRelease --no-daemon
+
+      - name: Rename APK
+        run: cp fs26/android/app/build/outputs/apk/release/app-release.apk FS26-Futsal.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FS26-Futsal-APK
+          path: FS26-Futsal.apk
