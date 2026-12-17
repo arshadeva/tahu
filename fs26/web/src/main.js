@@ -82,6 +82,7 @@ class Game {
     const m = new Match(this, Object.assign({}, cfg, {
       onEnd: (res) => {
         setTimeout(() => {
+          if (m.hud) m.hud.el.style.display = 'none';
           this.controls.show(false);
           showResult(this, m, res, () => { this.endMatch(); onEnd && onEnd(res); });
         }, 600);

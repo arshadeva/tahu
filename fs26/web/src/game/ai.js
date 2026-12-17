@@ -139,6 +139,12 @@ export function updateTeamAI(m, team, dt) {
       p.moveTo(tx, tz, p.sprintSpeed, 0.05);
       continue;
     }
+    // kick off: semua pemain di setengah lapangan sendiri, lawan di luar lingkaran tengah
+    if (inRestart && m.rs && m.rs.type === 'kickoff' && m.rs.phase !== 'go') {
+      const s = team.side;
+      if (tx * s > -0.8) tx = -0.8 * s;
+      if (m.rs.team !== team.idx && Math.hypot(tx, tz) < 3.6) tx = -s * Math.sqrt(Math.max(0, 3.6 * 3.6 - tz * tz));
+    } else
     // jaga jarak 5m saat bola mati (aturan futsal)
     if (inRestart && m.rs && m.rs.team !== team.idx && m.rs.phase !== 'go') {
       const sx = m.rs.spot.x, sz = m.rs.spot.z;

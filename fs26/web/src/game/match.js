@@ -226,6 +226,7 @@ export class Match {
       this.hud.setSub('');
     }
     by.lockMove = 0;
+    if (by.holding && this.hud) this.hud.setSub('');
     by.holding = false;
   }
 
@@ -554,8 +555,14 @@ export class Match {
       if (hasBall) sp *= sprint ? 0.93 : 0.95;
       p.moveDir(mv.x, mv.y, sp);
     } else p.stop();
+    if (hasBall && p.holding) {
+      // kiper memegang bola: maksimal 4 detik, lalu dilempar otomatis
+      p.heldT = (p.heldT || 0) + dt;
+      this.hud.setSub(`Lempar bola • ${Math.max(0, Math.ceil(4 - p.heldT))}`);
+      if (p.heldT > 4) { p.heldT = 0; this.hud.setSub(''); this.humanPass(p, { x: 0, y: 0, mag: 0 }, 0); return; }
+    }
     if (hasBall) {
-      if (B.pass.released) this.humanPass(p, mv, B.pass.heldFor);
+      if (B.pass.released) { if (p.holding) this.hud.setSub(''); this.humanPass(p, mv, B.pass.heldFor); }
       else if (B.shoot.released) this.humanShoot(p, mv, B.shoot.heldFor);
       else if (B.sprint.tapped && !p.holding) this.doSkill(p, this.nearestOpp(p));
     } else {
@@ -599,6 +606,17 @@ export class Match {
       for (const o of this.teams[1 - p.team.idx].players) lane = Math.min(lane, distToSegment(o.pos.x, o.pos.z, p.pos.x, p.pos.z, mt.pos.x, mt.pos.z));
       const sc = cs * 4 - d * 0.06 + Math.min(lane, 2) * 0.5 - (mt.isGK ? 2 : 0);
       if (sc > bs) { bs = sc; best = mt; }
+    }
+    if (!best && mv.mag <= 0.3) {
+      // tanpa arah: oper ke teman terdekat yang paling bebas
+      for (const mt of p.team.players) {
+        if (mt === p || (mt.isGK && !p.holding)) continue;
+        const d = Math.hypot(mt.pos.x - p.pos.x, mt.pos.z - p.pos.z);
+        let space = 99;
+        for (const o of this.teams[1 - p.team.idx].players) space = Math.min(space, Math.hypot(o.pos.x - mt.pos.x, o.pos.z - mt.pos.z));
+        const sc = Math.min(space, 5) - d * 0.12;
+        if (sc > bs) { bs = sc; best = mt; }
+      }
     }
     if (best) this.doPass(p, best, p.holding ? 'throw' : lob ? 'lob' : 'ground');
     else this.doPass(p, null, p.holding ? 'throw' : lob ? 'lob' : 'ground', { x: p.pos.x + dx * (lob ? 14 : 10), z: p.pos.z + dz * (lob ? 14 : 10) });

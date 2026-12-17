@@ -18,7 +18,7 @@ export class Freestyle {
     const team = { idx: 0, side: 1, human: !demo, stats: {} };
     const kit = { shirt: '#111111', shirt2: '#ffffff', shorts: '#111111', socks: '#ffffff' };
     this.p = new Player(scene, team, data || load('legendLook', null) || DEMO_PLAYER, 'ALA', 4, kit);
-    this.p.setPos(demo ? -6 : 0, demo ? 3 : 0, demo ? 0.6 : 0);
+    this.p.setPos(demo ? -6 : 0, demo ? 3 : 0, demo ? 0.4 : 0);
     this.ball = new Ball(scene);
     this.ball.reset(this.p.pos.x + 0.3, this.p.pos.z + 0.4);
     this.state = 'ground';
@@ -95,7 +95,9 @@ export class Freestyle {
     const fp = this.footPos(this.foot);
     if (anim !== 'head') { b.pos.x += (fp.x - b.pos.x) * 0.7; b.pos.z += (fp.z - b.pos.z) * 0.7; }
     p.play(anim, { side: this.foot, dur: anim === 'atw' ? 0.55 : anim === 'head' ? 0.35 : 0.3 });
-    b.vel.set(p.vel.x * 0.8 + (Math.random() - 0.5) * 0.25, vy, p.vel.z * 0.8 + (Math.random() - 0.5) * 0.25);
+    // arah bola mengikuti niat pemain (joystick), bukan kecepatan asisten -> tidak melantur
+    const uv = this.userVel || { x: 0, z: 0 };
+    b.vel.set(uv.x * 0.9 + (Math.random() - 0.5) * 0.2, vy, uv.z * 0.9 + (Math.random() - 0.5) * 0.2);
     if (anim === 'juggle') this.foot = this.foot === 'R' ? 'L' : 'R';
     this.combo++;
     if (perfect) { this.mult = Math.min(5, this.mult + 0.25); pts += 5; }
@@ -121,9 +123,16 @@ export class Freestyle {
       if (mv.mag > 0.15) {
         const sp = this.state === 'ground' ? 2.2 : 1.1;
         p.moveDir(mv.x, mv.y, sp * mv.mag);
-      } else p.stop();
+        this.userVel = { x: mv.x * sp, z: mv.y * sp };
+      } else { p.stop(); this.userVel = null; }
       C.endFrame();
-    } else this.demoAI(dt);
+    } else {
+      p.stop();
+      // demo: tetap di sekitar titik awal
+      const hx = -6 - p.pos.x, hz = 3 - p.pos.z;
+      this.userVel = { x: hx * 0.4, z: hz * 0.4 };
+      this.demoAI(dt);
+    }
     // ---- asisten: pemain mendekati titik jatuh bola ----
     if (this.state === 'air') {
       const tLand = Math.max(0.05, (b.vel.y + Math.sqrt(Math.max(0, b.vel.y * b.vel.y + 2 * G * (b.pos.y - 0.45)))) / G);
@@ -168,10 +177,11 @@ export class Freestyle {
     // ---- kamera ----
     const cam = this.game.camera;
     if (this.demo) {
-      this.camA += dt * 0.06;
-      const r = 9.5;
-      cam.position.set(p.pos.x + Math.cos(this.camA) * r + 4, 3.2, p.pos.z + Math.sin(this.camA) * r * 0.6 + 6);
-      cam.lookAt(p.pos.x + 3.5, 1.1, p.pos.z - 0.5);
+      // pemain tampil di sisi kanan layar (menu di kiri)
+      this.camA += dt * 0.12;
+      const a = Math.sin(this.camA) * 0.35;
+      cam.position.set(p.pos.x - 1.6 + Math.sin(a) * 6, 1.55, p.pos.z + Math.cos(a) * 6);
+      cam.lookAt(p.pos.x - 2.3, 1.05, p.pos.z);
     } else {
       this.camA += dt * 0.08;
       const r = 4.6;
